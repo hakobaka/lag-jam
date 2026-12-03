@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Lag Jam - トリオ・ディレイ・ビジュアライザー</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #0d0d1a;
+    color: #eee;
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  h1 { text-align: center; color: #e94560; margin: 8px 0 4px; font-size: 22px; }
+  .subtitle { text-align: center; color: #888; font-size: 13px; margin-bottom: 10px; }
+
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  .btn {
+    width: 100%;
+    padding: 14px;
+    margin: 8px 0;
+    font-size: 15px;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    background: #16213e;
+    color: #eee;
+    transition: all 0.2s;
+  }
+  .btn:hover { background: #1a3050; }
+  .btn.primary { background: #e94560; color: white; }
+  .btn.primary:hover { background: #ff6b6b; }
+  .btn.success { background: #00d9a3; color: #0d0d1a; }
+  .btn.info { background: #00d9ff; color: #0d0d1a; }
+  .btn.guest1 { background: #00d9ff; color: #0d0d1a; }
+  .btn.guest2 { background: #00d9a3; color: #0d0d1a; }
+
+  textarea {
+    width: 100%;
+    height: 90px;
+    margin: 8px 0;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid #16213e;
+    background: #0d0d1a;
+    color: #eee;
+    font-size: 11px;
+    font-family: monospace;
+    word-break: break-all;
+  }
+
+  .module {
+    background: #16213e;
+    border-radius: 12px;
+    padding: 14px;
+    margin: 10px;
+  }
+  .module h3 {
+    margin: 0 0 10px 0;
+    color: #e94560;
+    font-size: 13px;
+    text-transform: uppercase;
+  }
+
+  .status {
+    text-align: center;
+    padding: 8px;
+    border-radius: 8px;
+    background: #16213e;
+    margin: 10px;
+    font-size: 13px;
+  }
+  .status.connected { background: #00d9a320; color: #00d9a3; }
+  .status.partial { background: #00d9ff20; color: #00d9ff; }
+
+  .hint {
+    font-size: 12px;
+    color: #aaa;
+    line-height: 1.5;
+    margin: 8px 0;
+  }
+
+  /* Visualizer */
+  #viz-container {
+    position: relative;
+    width: 100%;
+    height: 280px;
+    background: #080810;
+    border-radius: 12px;
+    margin: 10px;
+    overflow: hidden;
+  }
+  #viz-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .viz-overlay {
+    position: absolute;
+    top: 8px;
+    left: 10px;
+    font-size: 11px;
+    color: #666;
+    pointer-events: none;
+  }
+  .lag-display {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    font-size: 12px;
+    color: #888;
+    pointer-events: none;
+    text-align: right;
+  }
+  .lag-value { color: #e94560; font-weight: bold; }
+
+  /* Player indicators */
+  .players-bar {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin: 10px;
+  }
+  .player-dot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 20px;
+    background: #16213e;
+    font-size: 12px;
+  }
+  .player-dot .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #333;
+  }
+  .player-dot.host .dot { background: #e94560; }
+  .player-dot.guest1 .dot { background: #00d9ff; }
+  .player-dot.guest2 .dot { background: #00d9a3; }
+  .player-dot.connected { box-shadow: 0 0 8px currentColor; }
+
+  /* Keyboard */
+  .keyboard {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    margin: 10px;
+    padding: 10px 4px;
+    background: #16213e;
+    border-radius: 12px;
+    overflow-x: auto;
+  }
+  .key {
+    min-width: 36px;
+    height: 110px;
+    background: #fff;
+    color: #0d0d1a;
+    border: none;
+    border-radius: 0 0 4px 4px;
+    font-size: 10px;
+    font-weight: bold;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 8px;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    box-shadow: 0 3px 0 #999;
+  }
+  .key:active, .key.pressed {
+    background: #e94560;
+    color: white;
+    transform: translateY(3px);
+    box-shadow: 0 0 0 #999;
+  }
+  .key.black {
+    background: #222;
+    color: #fff;
+    height: 70px;
+    margin-left: -18px;
+    margin-right: -18px;
+    z-index: 2;
+    box-shadow: 0 3px 0 #000;
+  }
+  .key.black:active, .key.black.pressed {
+    background: #e94560;
+    box-shadow: 0 0 0 #000;
+  }
+  .key.guest1.pressed { background: #00d9ff; color: #0d0d1a; }
+  .key.guest2.pressed { background: #00d9a3; color: #0d0d1a; }
+
+  .controls {
+    display: flex;
+    gap: 10px;
+    margin: 10px;
+  }
+  .controls .btn { margin: 0; }
+
+  .offer-box {
+    border-left: 3px solid;
+    padding-left: 10px;
+    margin: 10px 0;
+  }
+  .offer-box.host { border-color: #e94560; }
+  .offer-box.guest1 { border-color: #00d9ff; }
+  .offer-box.guest2 { border-color: #00d9a3; }
+</style>
+</head>
+<body>
+
+<h1>🎷 Lag Jam</h1>
+<p class="subtitle">トリオで遅延を楽しむ実験音楽アプリ</p>
+
+<!-- ==================== MODE SELECT ==================== -->
+<div id="screen-mode" class="screen active">
+  <div class="module">
+    <h3>🎮 モード選択</h3>
+    <p class="hint">
+      <b>ホスト：</b>部屋を作る人や。2人のゲストを受け入れるで。<br>
+      <b>ゲスト：</b>部屋に入る人や。ホストからもらったオファーを使うで。
+    </p>
+    <button class="btn primary" onclick="selectMode('host')">🏠 ホスト（トリオの中心）</button>
+    <button class="btn guest1" onclick="selectMode('guest1')">🎹 ゲスト1</button>
+    <button class="btn guest2" onclick="selectMode('guest2')">🎸 ゲスト2</button>
+  </div>
+</div>
+
+<!-- ==================== HOST ==================== -->
+<div id="screen-host" class="screen">
+  <div class="status" id="host-status">オファーを生成中やで...</div>
+
+  <div class="module offer-box host">
+    <h3>📤 ゲスト1用オファー</h3>
+    <textarea id="offer1-text" readonly></textarea>
+    <button class="btn" onclick="copyText('offer1-text')">📋 コピー</button>
+  </div>
+
+  <div class="module offer-box guest1">
+    <h3>📤 ゲスト2用オファー</h3>
+    <textarea id="offer2-text" readonly></textarea>
+    <button class="btn" onclick="copyText('offer2-text')">📋 コピー</button>
+  </div>
+
+  <div class="module">
+    <h3>📥 ゲスト1のアンサー</h3>
+    <textarea id="answer1-input" placeholder="ゲスト1からもらったアンサーをここに..."></textarea>
+  </div>
+
+  <div class="module">
+    <h3>📥 ゲスト2のアンサー</h3>
+    <textarea id="answer2-input" placeholder="ゲスト2からもらったアンサーをここに..."></textarea>
+  </div>
+
+  <div style="padding: 0 10px;">
+    <button class="btn success" onclick="connectHost()">🔗 全員接続する</button>
+  </div>
+</div>
+
+<!-- ==================== GUEST ==================== -->
+<div id="screen-guest" class="screen">
+  <div class="module">
+    <h3>📥 オファーを貼り付け</h3>
+    <textarea id="guest-offer-input" placeholder="ホストからもらったオファーをここに..."></textarea>
+    <button class="btn primary" onclick="createGuestAnswer()">📤 アンサー生成</button>
+  </div>
+
+  <div class="module" id="guest-answer-section" style="display:none;">
+    <h3>📤 アンサー（ホストに返す）</h3>
+    <textarea id="guest-answer-text" readonly></textarea>
+    <button class="btn" onclick="copyText('guest-answer-text')">📋 コピー</button>
+    <p class="hint" style="color:#00d9a3;">ホストが接続したら自動的にジャム画面に切り替わるで。</p>
+  </div>
+</div>
+
+<!-- ==================== JAM SCREEN ==================== -->
+<div id="screen-jam" class="screen">
+  <div class="players-bar">
+    <div class="player-dot host" id="ind-host">
+      <div class="dot"></div> ホスト
+    </div>
+    <div class="player-dot guest1" id="ind-guest1">
+      <div class="dot"></div> ゲスト1
+    </div>
+    <div class="player-dot guest2" id="ind-guest2">
+      <div class="dot"></div> ゲスト2
+    </div>
+  </div>
+
+  <div id="viz-container">
+    <canvas id="viz-canvas"></canvas>
+    <div class="viz-overlay">波形 / 遅延ビジュアライザー</div>
+    <div class="lag-display">
+      <div>遅延: <span class="lag-value" id="lag-ms">0</span> ms</div>
+      <div style="font-size:10px; color:#666;">直近のノート</div>
+    </div>
+  </div>
+
+  <div class="keyboard" id="keyboard"></div>
+
+  <div class="controls">
+    <button class="btn" onclick="toggleReverb()">🔊 リバーブ: <span id="reverb-status">OFF</span></button>
+    <button class="btn" onclick="clearVisuals()">🗑️ 画面クリア</button>
+  </div>
+
+  <p class="hint" style="text-align:center; margin:10px;">
+    鍵盤をタップしたら、全員のスマホで音が鳴るで！<br>
+    遅れて重なる音を波形で楽しもう 🎷
+  </p>
+</div>
+
+<script>
+// ==================== CONFIG ====================
+const COLORS = {
+  host: '#e94560',
+  guest1: '#00d9ff',
+  guest2: '#00d9a3',
+  grid: '#1a1a3a'
+};
+
+const NOTES = [
+  { note: 'C', freq: 261.63, type: 'white' },
+  { note: 'C#', freq: 277.18, type: 'black' },
+  { note: 'D', freq: 293.66, type: 'white' },
+  { note: 'D#', freq: 311.13, type: 'black' },
+  { note: 'E', freq: 329.63, type: 'white' },
+  { note: 'F', freq: 349.23, type: 'white' },
+  { note: 'F#', freq: 369.99, type: 'black' },
+  { note: 'G', freq: 392.00, type: 'white' },
+  { note: 'G#', freq: 415.30, type: 'black' },
+  { note: 'A', freq: 440.00, type: 'white' },
+  { note: 'A#', freq: 466.16, type: 'black' },
+  { note: 'B', freq: 493.88, type: 'white' },
+  { note: 'C2', freq: 523.25, type: 'white' },
+];
+
+// ==================== STATE ====================
+let mode = null;
+let myRole = null; // 'host' | 'guest1' | 'guest2'
+let pcs = {}; // host: {guest1: pc, guest2: pc}, guest: {host: pc}
+let dcs = {};
+let audioCtx = null;
+let activeVoices = new Map();
+let reverbEnabled = false;
+let reverbNode = null;
+
+// Visualizer state
+const noteEvents = []; // {freq, player, time, intensity}
+let lastLag = 0;
+
+// ==================== NAVIGATION ====================
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function selectMode(m) {
+  mode = m;
+  myRole = m;
+  if (m === 'host') {
+    showScreen('screen-host');
+    createHostOffers();
+  } else {
+    showScreen('screen-guest');
+  }
+}
+
+// ==================== WEBRTC ====================
+const ICE_CONFIG = {
+  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+};
+
+async function createHostOffers() {
+  // Guest1 connection
+  const pc1 = new RTCPeerConnection(ICE_CONFIG);
+  const dc1 = pc1.createDataChannel('jam', { ordered: true });
+  setupDataChannel(dc1, 'guest1');
+
+  pc1.onicecandidate = (e) => {
+    if (!e.candidate) {
+      document.getElementById('offer1-text').value = JSON.stringify(pc1.localDescription);
+    }
+  };
+
+  const offer1 = await pc1.createOffer();
+  await pc1.setLocalDescription(offer1);
+  pcs.guest1 = pc1;
+  dcs.guest1 = dc1;
+
+  // Guest2 connection
+  const pc2 = new RTCPeerConnection(ICE_CONFIG);
+  const dc2 = pc2.createDataChannel('jam', { ordered: true });
+  setupDataChannel(dc2, 'guest2');
+
+  pc2.onicecandidate = (e) => {
+    if (!e.candidate) {
+      document.getElementById('offer2-text').value = JSON.stringify(pc2.localDescription);
+      document.getElementById('host-status').textContent = '✅ 2つのファー生成完了！ゲストに送ってや';
+    }
+  };
+
+  const offer2 = await pc2.createOffer();
+  await pc2.setLocalDescription(offer2);
+  pcs.guest2 = pc2;
+  dcs.guest2 = dc2;
+}
+
+async function connectHost() {
+  const ans1 = document.getElementById('answer1-input').value.trim();
+  const ans2 = document.getElementById('answer2-input').value.trim();
+
+  if (!ans1 || !ans2) {
+    alert('両方のアンサーを貼り付けてな！');
+    return;
+  }
+
+  try {
+    await pcs.guest1.setRemoteDescription(JSON.parse(ans1));
+    await pcs.guest2.setRemoteDescription(JSON.parse(ans2));
+    enterJam();
+  } catch (e) {
+    alert('アンサーの形式がちゃうで：' + e.message);
+  }
+}
+
+async function createGuestAnswer() {
+  const offerText = document.getElementById('guest-offer-input').value.trim();
+  if (!offerText) return alert('オファーを貼り付けてな！');
+
+  try {
+    const offer = JSON.parse(offerText);
+    const pc = new RTCPeerConnection(ICE_CONFIG);
+
+    pc.ondatachannel = (e) => {
+      dcs.host = e.channel;
+      setupDataChannel(e.channel, 'host');
+    };
+
+    pc.onicecandidate = (e) => {
+      if (!e.candidate) {
+        document.getElementById('guest-answer-text').value = JSON.stringify(pc.localDescription);
+        document.getElementById('guest-answer-section').style.display = 'block';
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        enterJam();
+      }
+    };
+
+    await pc.setRemoteDescription(offer);
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    pcs.host = pc;
+  } catch (e) {
+    alert('オファーの形式がちゃうで：' + e.message);
+  }
+}
+
+function setupDataChannel(dc, remoteRole) {
+  dc.onopen = () => {
+    console.log('DC opened with', remoteRole);
+    updateConnectionStatus();
+  };
+
+  dc.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    handleMessage(msg, remoteRole);
+  };
+}
+
+function updateConnectionStatus() {
+  const hostInd = document.getElementById('ind-host');
+  const g1Ind = document.getElementById('ind-guest1');
+  const g2Ind = document.getElementById('ind-guest2');
+
+  if (myRole === 'host') {
+    hostInd.classList.add('connected');
+    if (dcs.guest1?.readyState === 'open') g1Ind.classList.add('connected');
+    if (dcs.guest2?.readyState === 'open') g2Ind.classList.add('connected');
+  } else {
+    hostInd.classList.add('connected');
+    if (myRole === 'guest1') g1Ind.classList.add('connected');
+    if (myRole === 'guest2') g2Ind.classList.add('connected');
+  }
+}
+
+// ==================== MESSAGE HANDLING ====================
+function handleMessage(msg, from) {
+  const receivedAt = Date.now();
+
+  if (msg.type === 'noteOn') {
+    const lag = receivedAt - msg.sentAt;
+    lastLag = lag;
+    document.getElementById('lag-ms').textContent = lag;
+
+    playNoteLocal(msg.freq, from);
+    visualKey(msg.freq, from, true);
+    addNoteEvent(msg.freq, from, lag);
+
+    // Host relays to other guests
+    if (myRole === 'host') {
+      relay(msg, from);
+    }
+  } else if (msg.type === 'noteOff') {
+    stopNoteLocal(msg.freq, from);
+    visualKey(msg.freq, from, false);
+  }
+}
+
+function relay(msg, from) {
+  if (myRole !== 'host') return;
+
+  const targets = [];
+  if (from !== 'guest1' && dcs.guest1?.readyState === 'open') targets.push(dcs.guest1);
+  if (from !== 'guest2' && dcs.guest2?.readyState === 'open') targets.push(dcs.guest2);
+
+  targets.forEach(dc => {
+    dc.send(JSON.stringify({ ...msg, relayFrom: from }));
+  });
+}
+
+function broadcast(msg) {
+  const sentAt = Date.now();
+  const payload = JSON.stringify({ ...msg, sentAt });
+
+  if (myRole === 'host') {
+    if (dcs.guest1?.readyState === 'open') dcs.guest1.send(payload);
+    if (dcs.guest2?.readyState === 'open') dcs.guest2.send(payload);
+  } else {
+    if (dcs.host?.readyState === 'open') dcs.host.send(payload);
+  }
+}
+
+// ==================== AUDIO ====================
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+
+function createReverb() {
+  // Simple convolution reverb using noise burst
+  const rate = audioCtx.sampleRate;
+  const length = rate * 1.5; // 1.5 seconds
+  const impulse = audioCtx.createBuffer(2, length, rate);
+
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 3);
+    }
+  }
+
+  reverbNode = audioCtx.createConvolver();
+  reverbNode.buffer = impulse;
+
+  const wetGain = audioCtx.createGain();
+  wetGain.gain.value = 0.3;
+  reverbNode.connect(wetGain);
+  wetGain.connect(audioCtx.destination);
+}
+
+function playNoteLocal(freq, player) {
+  initAudio();
+  if (reverbEnabled && !reverbNode) createReverb();
+
+  const voiceKey = freq + '_' + player;
+  if (activeVoices.has(voiceKey)) {
+    stopNoteLocal(freq, player);
+  }
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  const filter = audioCtx.createBiquadFilter();
+
+  // Different timbre per player
+  const types = { host: 'square', guest1: 'sawtooth', guest2: 'triangle' };
+  osc.type = types[player] || 'sine';
+  osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+
+  // Slightly detune for richness
+  const detunes = { host: 0, guest1: 5, guest2: -5 };
+  osc.detune.value = detunes[player] || 0;
+
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(2000, audioCtx.currentTime);
+  filter.Q.setValueAtTime(3, audioCtx.currentTime);
+
+  const now = audioCtx.currentTime;
+  const attack = 0.05;
+  const decay = 0.2;
+  const sustain = 0.6;
+
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(0.2, now + attack);
+  gain.gain.exponentialRampToValueAtTime(0.2 * sustain + 0.001, now + attack + decay);
+
+  osc.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  if (reverbEnabled && reverbNode) {
+    gain.connect(reverbNode);
+  }
+
+  osc.start();
+
+  activeVoices.set(voiceKey, { osc, gain, filter });
+}
+
+function stopNoteLocal(freq, player) {
+  const voiceKey = freq + '_' + player;
+  const voice = activeVoices.get(voiceKey);
+  if (!voice) return;
+
+  const release = 0.3;
+  const now = audioCtx.currentTime;
+
+  voice.gain.gain.cancelScheduledValues(now);
+  voice.gain.gain.setValueAtTime(voice.gain.gain.value, now);
+  voice.gain.gain.exponentialRampToValueAtTime(0.001, now + release);
+
+  voice.osc.stop(now + release + 0.05);
+
+  setTimeout(() => {
+    voice.osc.disconnect();
+    voice.filter.disconnect();
+    voice.gain.disconnect();
+  }, (release + 0.1) * 1000);
+
+  activeVoices.delete(voiceKey);
+}
+
+function toggleReverb() {
+  reverbEnabled = !reverbEnabled;
+  document.getElementById('reverb-status').textContent = reverbEnabled ? 'ON' : 'OFF';
+  if (reverbEnabled && audioCtx) createReverb();
+}
+
+// ==================== KEYBOARD ====================
+function buildKeyboard() {
+  const kb = document.getElementById('keyboard');
+  kb.innerHTML = '';
+
+  NOTES.forEach(n => {
+    const btn = document.createElement('button');
+    btn.className = 'key ' + (n.type === 'black' ? 'black' : '');
+    btn.textContent = n.note;
+    btn.dataset.freq = n.freq;
+
+    const start = (e) => {
+      e.preventDefault();
+      if (btn.classList.contains('pressed')) return;
+      btn.classList.add('pressed');
+      playNoteLocal(n.freq, myRole);
+      broadcast({ type: 'noteOn', freq: n.freq, player: myRole });
+    };
+
+    const end = (e) => {
+      e.preventDefault();
+      btn.classList.remove('pressed');
+      stopNoteLocal(n.freq, myRole);
+      broadcast({ type: 'noteOff', freq: n.freq, player: myRole });
+    };
+
+    btn.addEventListener('mousedown', start);
+    btn.addEventListener('mouseup', end);
+    btn.addEventListener('mouseleave', end);
+    btn.addEventListener('touchstart', start);
+    btn.addEventListener('touchend', end);
+
+    kb.appendChild(btn);
+  });
+}
+
+function visualKey(freq, player, isDown) {
+  document.querySelectorAll('.key').forEach(k => {
+    if (parseFloat(k.dataset.freq) === freq) {
+      k.classList.remove('pressed', 'guest1', 'guest2');
+      if (isDown) {
+        k.classList.add('pressed');
+        if (player === 'guest1') k.classList.add('guest1');
+        if (player === 'guest2') k.classList.add('guest2');
+      }
+    }
+  });
+}
+
+// ==================== VISUALIZER ====================
+function addNoteEvent(freq, player, lag) {
+  const now = Date.now();
+  noteEvents.push({
+    freq,
+    player,
+    lag,
+    time: now,
+    intensity: 1.0
+  });
+}
+
+function initVisualizer() {
+  const canvas = document.getElementById('viz-canvas');
+  const container = document.getElementById('viz-container');
+  canvas.width = container.clientWidth;
+  canvas.height = container.clientHeight;
+
+  const ctx = canvas.getContext('2d');
+
+  function draw() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const now = Date.now();
+
+    // Fade background
+    ctx.fillStyle = '#080810';
+    ctx.fillRect(0, 0, w, h);
+
+    // Draw grid
+    ctx.strokeStyle = COLORS.grid;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 8; i++) {
+      const y = (h / 8) * i;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    // Draw note events as ripples / waves
+    for (let i = noteEvents.length - 1; i >= 0; i--) {
+      const evt = noteEvents[i];
+      const age = now - evt.time;
+
+      if (age > 3000) {
+        noteEvents.splice(i, 1);
+        continue;
+      }
+
+      const color = COLORS[evt.player] || '#fff';
+      const progress = age / 3000;
+      const alpha = 1 - progress;
+
+      // Map freq to Y position (higher freq = higher up)
+      const minFreq = 200;
+      const maxFreq = 600;
+      const y = h - ((Math.log(evt.freq) - Math.log(minFreq)) / (Math.log(maxFreq) - Math.log(minFreq))) * (h * 0.8) - h * 0.1;
+
+      // Draw ripple expanding from the note point
+      const radius = progress * w * 0.4;
+      ctx.strokeStyle = color + Math.floor(alpha * 255).toString(16).padStart(2, '0');
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(w * 0.2 + (progress * w * 0.6), y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Draw lag indicator line
+      if (evt.lag > 0 && age < 500) {
+        const lagAlpha = 1 - (age / 500);
+        ctx.strokeStyle = color + Math.floor(lagAlpha * 200).toString(16).padStart(2, '0');
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.2, y);
+        ctx.lineTo(w * 0.2 + (evt.lag / 100), y);
+        ctx.stroke();
+      }
+
+      // Draw note dot
+      if (age < 200) {
+        const dotAlpha = 1 - (age / 200);
+        ctx.fillStyle = color + Math.floor(dotAlpha * 255).toString(16).padStart(2, '0');
+        ctx.beginPath();
+        ctx.arc(w * 0.2, y, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Draw player labels on the right
+    const roles = ['host', 'guest1', 'guest2'];
+    const labels = ['ホスト', 'ゲスト1', 'ゲスト2'];
+    roles.forEach((role, i) => {
+      ctx.fillStyle = COLORS[role];
+      ctx.font = '12px sans-serif';
+      ctx.fillText(labels[i], w - 70, 30 + i * 20);
+    });
+
+    requestAnimationFrame(draw);
+  }
+
+  draw();
+}
+
+function clearVisuals() {
+  noteEvents.length = 0;
+}
+
+// ==================== ENTER JAM ====================
+function enterJam() {
+  showScreen('screen-jam');
+  initAudio();
+  buildKeyboard();
+  initVisualizer();
+  updateConnectionStatus();
+
+  // Mark myself
+  if (myRole === 'host') document.getElementById('ind-host').classList.add('connected');
+  if (myRole === 'guest1') document.getElementById('ind-guest1').classList.add('connected');
+  if (myRole === 'guest2') document.getElementById('ind-guest2').classList.add('connected');
+}
+
+// ==================== UTILS ====================
+function copyText(id) {
+  const el = document.getElementById(id);
+  el.select();
+  document.execCommand('copy');
+  alert('コピーしたで！');
+}
+
+// Handle resize
+window.addEventListener('resize', () => {
+  const canvas = document.getElementById('viz-canvas');
+  const container = document.getElementById('viz-container');
+  if (canvas && container) {
+    canvas.width = container.clientWidth;
+    canvas.height = container.clientHeight;
+  }
+});
+</script>
+
+</body>
+</html>
